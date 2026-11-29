@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>視線でえらぶ！ミュージックプレーヤー</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Hiragino Maru Gothic ProN', sans-serif;
+            background-color: #f0f8ff;
+            margin: 0;
+            padding: 15px;
+            text-align: center;
+            color: #333;
+            overflow-x: hidden;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        h1 { color: #2b7a78; margin: 5px 0 12px; font-size: 22px; }
+        
+        /* スタート＆設定画面 */
+        #start-screen {
+            max-width: 820px;
+            margin: 10px auto;
+            background: white;
+            padding: 22px;
+            border-radius: 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .setup-grid {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            margin: 15px 0;
+            flex-wrap: wrap;
+        }
+        .setup-box {
+            flex: 1;
+            min-width: 280px;
+            padding: 15px;
+            border-radius: 15px;
+            border: 3px solid #ddd;
+            background: #fafafa;
+            transition: border-color 0.2s, transform 0.2s;
+        }
+        .setup-box.left-box { border-color: #ffb3b3; background: #fff8f8; }
+        .setup-box.right-box { border-color: #b3d9ff; background: #f8fbff; }
+        .setup-box.dragover { border-style: dashed; transform: scale(1.02); }
+
+        .setup-box h3 { margin: 0 0 10px; font-size: 18px; }
+        .title-input {
+            width: 92%;
+            padding: 8px 12px;
+            font-size: 16px;
+            border: 2px solid #ccc;
+            border-radius: 10px;
+            margin-bottom: 10px;
+            font-family: inherit;
+            text-align: center;
+        }
+        .img-preview {
+            width: 100%;
+            height: 120px;
+            border-radius: 12px;
+            background-color: #e9ecef;
+            background-size: cover;
+            background-position: center;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #777;
+            font-size: 13px;
+            margin-bottom: 8px;
+            border: 2px dashed #bbb;
+            cursor: pointer;
+        }
+        .video-status-box {
+            width: 100%;
+            padding: 8px 10px;
+            border-radius: 10px;
+            background-color: #eef5f5;
+            border: 1px solid #cce0e0;
+            font-size: 13px;
+            color: #2b7a78;
+            font-weight: bold;
+            margin-top: 10px;
+            margin-bottom: 8px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .media-btn-row {
+            display: flex;
+            gap: 6px;
+            justify-content: center;
+            align-items: center;
+        }
+        .file-label {
+            display: inline-block;
+            padding: 7px 14px;
+            background-color: #2b7a78;
+            color: white;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .file-label.video-label {
+            background-color: #e67e22;
+        }
+        .clear-btn {
+            padding: 7px 11px;
+            background-color: #888;
+            color: white;
+            border: none;
+            border-radius: 20px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        #start-btn {
+            font-size: 24px;
+            padding: 14px 50px;
+            background-color: #2b7a78;
+            color: white;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            font-weight: bold;
+            margin-top: 8px;
+            box-shadow: 0 4px 8px rgba(43,122,120,0.3);
+        }
+        
+        /* メイン画面 */
+        #app-board { display: none; width: 100%; flex: 1; }
+
+        #choice-area {
+            display: flex;
+            justify-content: space-between;
+            align-items: stretch;
+            width: 100%;
+            height: calc(100vh - 80px);
+            gap: 20px;
+        }
+
+        .choice-card {
+            width: 34%;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            align-items: center;
+            padding: 25px 15px;
+            border-radius: 25px;
+            border: 8px solid #ccc;
+            position: relative;
+            overflow: hidden;
+            transition: transform 0.15s, border-color 0.15s;
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+        }
+        .choice-left { border-color: #ffb3b3; background-color: #fff5f5; }
+        .choice-right { border-color: #b3d9ff; background-color: #f5faff; }
+
+        .choice-card.has-image .card-bg-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(to top, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.05) 55%);
+            z-index: 1;
+        }
+        .choice-card:not(.has-image) {
+            justify-content: center;
+        }
+        .choice-card:not(.has-image) .song-title {
+            color: #333;
+            text-shadow: none;
+        }
+        .choice-card:not(.has-image) .guide-text {
+            color: #555;
+            text-shadow: none;
+        }
+        
+        .choice-card.gazing { transform: scale(1.03); box-shadow: 0 0 25px rgba(0,0,0,0.25); }
+        .choice-left.gazing { border-color: #ff2222; }
+        .choice-right.gazing { border-color: #0066ff; }
+
+        .song-title {
+            font-size: 34px; font-weight: bold; margin-bottom: 10px;
+            color: white; position: relative; z-index: 3;
+            text-shadow: 0 2px 5px rgba(0,0,0,0.85);
+            line-height: 1.3;
+        }
+        .guide-text {
+            font-size: 20px; color: #f0f0f0; position: relative; z-index: 3;
+            font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.85);
+        }
+
+        .progress-bar {
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 0%;
+            transition: height 0.08s linear; z-index: 2;
+            opacity: 0.45;
+        }
+        .choice-left .progress-bar { background-color: #ff3333; }
+        .choice-right .progress-bar { background-color: #0077ff; }
+
+        /* 中央エリア */
+        #center-panel {
+            width: 28%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            background: rgba(255,255,255,0.85);
+            border-radius: 20px;
+            padding: 12px;
+        }
+        #status { font-size: 15px; font-weight: bold; color: #2b7a78; }
+        #video-container {
+            width: 160px; height: 120px;
+            border-radius: 10px; overflow: hidden;
+            transform: scaleX(-1); background: #ddd; border: 2px solid #aaa;
+        }
+        #cam-video { width: 100%; height: 100%; object-fit: cover; }
+
+        #meter-wrap {
+            width: 100%; max-width: 200px; height: 16px;
+            background: #e0e0e0; border-radius: 8px; position: relative; overflow: hidden;
+        }
+        #meter-center {
+            position: absolute; left: 50%; top: 0; width: 2px; height: 100%; background: #888;
+        }
+        #meter-dot {
+            position: absolute; top: 1px; left: 50%;
+            width: 14px; height: 14px; border-radius: 50%;
+            background: #2b7a78; transform: translateX(-50%);
+            transition: left 0.05s linear;
+        }
+
+        #settings {
+            width: 100%; max-width: 220px; padding: 10px;
+            background: white; border-radius: 12px; font-size: 12px; color: #555;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+        #settings input { width: 90%; margin: 4px 0; }
+        .panel-btn {
+            margin-top: 6px; padding: 7px 12px; font-size: 12px; font-weight: bold;
+            background-color: #586e75; color: white; border: none; border-radius: 15px; cursor: pointer;
+            width: 90%;
+        }
+        .panel-btn.edit-btn { background-color: #2b7a78; }
+
+        /* 動画再生エリア */
+        #player-area {
+            display: none; width: 100%; height: calc(100vh - 80px);
+            background: black; padding: 15px; border-radius: 15px;
+            justify-content: center; align-items: center; flex-direction: column;
+        }
+        #music-video { width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 160px); border-radius: 10px; }
+        #back-btn { font-size: 20px; padding: 10px 30px; background-color: #ff9800; color: white; border: none; border-radius: 30px; cursor: pointer; font-weight: bold; margin-top: 12px; }
+    </style>
+</head>
+<body>
+
+    <h1>🎵 視線でえらぶ！ミュージックプレーヤー</h1>
+
+    <!-- スタート＆画像・動画設定画面 -->
+    <div id="start-screen">
+        <p style="font-size: 15px; margin: 0 0 8px;">
+            左右の<strong>曲名・画像・動画</strong>を設定して「スタート！」を押してください。<br>
+            <span style="font-size: 12px; color: #666;">（※画像や動画は枠にドラッグ＆ドロップすることもできます）</span>
+        </p>
+
+        <div class="setup-grid">
+            <!-- 左の設定 -->
+            <div class="setup-box left-box" id="drop-left">
+                <h3>👈 左の曲</h3>
+                <input type="text" class="title-input" id="input-title-left" placeholder="曲のタイトル">
+                
+                <div class="img-preview" id="preview-left" onclick="document.getElementById('img-file-left').click()">
+                    タップして画像を選択<br>（または貼り付け）
+                </div>
+                <div class="media-btn-row">
+                    <label class="file-label" for="img-file-left">🖼️ 画像をえらぶ</label>
+                    <input type="file" id="img-file-left" accept="image/*" style="display:none;">
+                    <button type="button" class="clear-btn" onclick="clearImage('left')">消す</button>
+                </div>
+
+                <div class="video-status-box" id="vid-status-left">🎬 動画：未設定（初期動画）</div>
+                <div class="media-btn-row">
+                    <label class="file-label video-label" for="vid-file-left">🎬 動画をえらぶ</label>
+                    <input type="file" id="vid-file-left" accept="video/*" style="display:none;">
+                    <button type="button" class="clear-btn" onclick="clearVideo('left')">消す</button>
+                </div>
+            </div>
+
+            <!-- 右の設定 -->
+            <div class="setup-box right-box" id="drop-right">
+                <h3>右の曲 👉</h3>
+                <input type="text" class="title-input" id="input-title-right" placeholder="曲のタイトル">
+                
+                <div class="img-preview" id="preview-right" onclick="document.getElementById('img-file-right').click()">
+                    タップして画像を選択<br>（または貼り付け）
+                </div>
+                <div class="media-btn-row">
+                    <label class="file-label" for="img-file-right">🖼️ 画像をえらぶ</label>
+                    <input type="file" id="img-file-right" accept="image/*" style="display:none;">
+                    <button type="button" class="clear-btn" onclick="clearImage('right')">消す</button>
+                </div>
+
+                <div class="video-status-box" id="vid-status-right">🎬 動画：未設定（初期動画）</div>
+                <div class="media-btn-row">
+                    <label class="file-label video-label" for="vid-file-right">🎬 動画をえらぶ</label>
+                    <input type="file" id="vid-file-right" accept="video/*" style="display:none;">
+                    <button type="button" class="clear-btn" onclick="clearVideo('right')">消す</button>
+                </div>
+            </div>
+        </div>
+
+        <button id="start-btn">スタート！</button>
+    </div>
+
+    <!-- プレイ画面 -->
+    <div id="app-board">
+        <div id="choice-area">
+            <div class="choice-card choice-left" id="card-left">
+                <div class="card-bg-overlay"></div>
+                <div class="song-title" id="title-left">曲 1</div>
+                <div class="guide-text">👈 ここを見つめてね</div>
+                <div class="progress-bar" id="bar-left"></div>
+            </div>
+
+            <div id="center-panel">
+                <div id="status">カメラ準備中...</div>
+                <div id="video-container">
+                    <video id="cam-video" autoplay playsinline></video>
+                </div>
+                <div id="meter-wrap">
+                    <div id="meter-center"></div>
+                    <div id="meter-dot"></div>
+                </div>
+                <div id="settings">
+                    ⚙️ 感度: <span id="sens-val">0.035</span><br>
+                    <input type="range" id="sensitivity" min="0.015" max="0.120" step="0.005" value="0.035"><br>
+                    <button class="panel-btn" id="calibrate-btn">🎯 正面をリセット</button>
+                    <button class="panel-btn edit-btn" id="edit-btn">⚙️ 動画・画像・曲名を変える</button>
+                </div>
+            </div>
+
+            <div class="choice-card choice-right" id="card-right">
+                <div class="card-bg-overlay"></div>
+                <div class="song-title" id="title-right">曲 2</div>
+                <div class="guide-text">ここを見つめてね 👉</div>
+                <div class="progress-bar" id="bar-right"></div>
+            </div>
+        </div>
+
+        <div id="player-area">
+            <video id="music-video" controls playsinline></video>
+            <button id="back-btn">🔙 もういちど選ぶ</button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // ★ 動画が未選択の場合に使う初期ファイル名
+        // ==========================================
+        const DEFAULT_VIDEOS = {
+            left: "song1.mp4",
+            right: "song2.mp4"
+        };
+        const HOLD_TIME = 1500; // 1.5秒見続けたら決定
+        // ==========================================
+
+        let appData = {
+            leftTitle: localStorage.getItem('gaze_left_title') || "🎵 1つめの曲",
+            rightTitle: localStorage.getItem('gaze_right_title') || "🎶 2つめの曲",
+            leftImg: localStorage.getItem('gaze_left_img') || "",
+            rightImg: localStorage.getItem('gaze_right_img') || "",
+            leftVideoUrl: "",
+            rightVideoUrl: "",
+            leftVideoName: "",
+            rightVideoName: ""
+        };
+
+        // ==========================================
+        // 動画ファイル保存用の IndexedDB 処理
+        // ==========================================
+        function openVideoDB() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open('GazeMusicPlayerDB', 1);
+                request.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains('videos')) {
+                        db.createObjectStore('videos');
+                    }
+                };
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+        }
+
+        async function saveVideoToDB(side, file) {
+            try {
+                const db = await openVideoDB();
+                const tx = db.transaction('videos', 'readwrite');
+                tx.objectStore('videos').put({ blob: file, name: file.name }, side);
+            } catch (e) {
+                console.warn('動画の永続保存に失敗しました（現在のセッション中は再生可能です）:', e);
+            }
+        }
+
+        async function loadVideosFromDB() {
+            try {
+                const db = await openVideoDB();
+                const tx = db.transaction('videos', 'readonly');
+                const store = tx.objectStore('videos');
+
+                ['left', 'right'].forEach(side => {
+                    const req = store.get(side);
+                    req.onsuccess = () => {
+                        const data = req.result;
+                        if (data && data.blob) {
+                            const url = URL.createObjectURL(data.blob);
+                            if (side === 'left') {
+                                appData.leftVideoUrl = url;
+                                appData.leftVideoName = data.name;
+                            } else {
+                                appData.rightVideoUrl = url;
+                                appData.rightVideoName = data.name;
+                            }
+                            applySettingsToUI();
+                        }
+                    };
+                });
+            } catch (e) {
+                console.warn('動画の読み込みエラー:', e);
+            }
+        }
+
+        async function deleteVideoFromDB(side) {
+            try {
+                const db = await openVideoDB();
+                const tx = db.transaction('videos', 'readwrite');
+                tx.objectStore('videos').delete(side);
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // UI反映・ファイル選択処理
+        // ==========================================
+        const inputTitleLeft = document.getElementById('input-title-left');
+        const inputTitleRight = document.getElementById('input-title-right');
+        const previewLeft = document.getElementById('preview-left');
+        const previewRight = document.getElementById('preview-right');
+        const cardLeft = document.getElementById('card-left');
+        const cardRight = document.getElementById('card-right');
+
+        function applySettingsToUI() {
+            inputTitleLeft.value = appData.leftTitle;
+            inputTitleRight.value = appData.rightTitle;
+            document.getElementById('title-left').textContent = appData.leftTitle;
+            document.getElementById('title-right').textContent = appData.rightTitle;
+
+            // 左の画像
+            if (appData.leftImg) {
+                previewLeft.style.backgroundImage = `url('${appData.leftImg}')`;
+                previewLeft.textContent = "";
+                cardLeft.style.backgroundImage = `url('${appData.leftImg}')`;
+                cardLeft.classList.add('has-image');
+            } else {
+                previewLeft.style.backgroundImage = "none";
+                previewLeft.innerHTML = "タップして画像を選択<br>（または貼り付け）";
+                cardLeft.style.backgroundImage = "none";
+                cardLeft.classList.remove('has-image');
+            }
+
+            // 右の画像
+            if (appData.rightImg) {
+                previewRight.style.backgroundImage = `url('${appData.rightImg}')`;
+                previewRight.textContent = "";
+                cardRight.style.backgroundImage = `url('${appData.rightImg}')`;
+                cardRight.classList.add('has-image');
+            } else {
+                previewRight.style.backgroundImage = "none";
+                previewRight.innerHTML = "タップして画像を選択<br>（または貼り付け）";
+                cardRight.style.backgroundImage = "none";
+                cardRight.classList.remove('has-image');
+            }
+
+            // 左右の動画ステータス表示
+            const vidLeftEl = document.getElementById('vid-status-left');
+            if (appData.leftVideoName) {
+                vidLeftEl.textContent = `🎬 動画：${appData.leftVideoName}`;
+                vidLeftEl.style.backgroundColor = "#dff0d8";
+                vidLeftEl.style.color = "#2e6b30";
+            } else {
+                vidLeftEl.textContent = "🎬 動画：未設定（初期動画）";
+                vidLeftEl.style.backgroundColor = "#eef5f5";
+                vidLeftEl.style.color = "#2b7a78";
+            }
+
+            const vidRightEl = document.getElementById('vid-status-right');
+            if (appData.rightVideoName) {
+                vidRightEl.textContent = `🎬 動画：${appData.rightVideoName}`;
+                vidRightEl.style.backgroundColor = "#dff0d8";
+                vidRightEl.style.color = "#2e6b30";
+            } else {
+                vidRightEl.textContent = "🎬 動画：未設定（初期動画）";
+                vidRightEl.style.backgroundColor = "#eef5f5";
+                vidRightEl.style.color = "#2b7a78";
+            }
+        }
+
+        inputTitleLeft.addEventListener('input', (e) => {
+            appData.leftTitle = e.target.value;
+            localStorage.setItem('gaze_left_title', appData.leftTitle);
+            document.getElementById('title-left').textContent = appData.leftTitle;
+        });
+        inputTitleRight.addEventListener('input', (e) => {
+            appData.rightTitle = e.target.value;
+            localStorage.setItem('gaze_right_title', appData.rightTitle);
+            document.getElementById('title-right').textContent = appData.rightTitle;
+        });
+
+        // 画像ファイル処理
+        function processImageFile(file, side) {
+            if (!file || !file.type.startsWith('image/')) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const maxSize = 800;
+                    let w = img.width;
+                    let h = img.height;
+                    if (w > maxSize || h > maxSize) {
+                        if (w > h) { h = Math.round(h * maxSize / w); w = maxSize; }
+                        else { w = Math.round(w * maxSize / h); h = maxSize; }
+                    }
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+
+                    if (side === 'left') {
+                        appData.leftImg = dataUrl;
+                        try { localStorage.setItem('gaze_left_img', dataUrl); } catch (err) {}
+                    } else {
+                        appData.rightImg = dataUrl;
+                        try { localStorage.setItem('gaze_right_img', dataUrl); } catch (err) {}
+                    }
+                    applySettingsToUI();
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // 動画ファイル処理
+        function processVideoFile(file, side) {
+            if (!file || !file.type.startsWith('video/')) return;
+            const url = URL.createObjectURL(file);
+            if (side === 'left') {
+                if (appData.leftVideoUrl) URL.revokeObjectURL(appData.leftVideoUrl);
+                appData.leftVideoUrl = url;
+                appData.leftVideoName = file.name;
+            } else {
+                if (appData.rightVideoUrl) URL.revokeObjectURL(appData.rightVideoUrl);
+                appData.rightVideoUrl = url;
+                appData.rightVideoName = file.name;
+            }
+            saveVideoToDB(side, file);
+            applySettingsToUI();
+        }
+
+        function clearImage(side) {
+            if (side === 'left') {
+                appData.leftImg = "";
+                localStorage.removeItem('gaze_left_img');
+                document.getElementById('img-file-left').value = "";
+            } else {
+                appData.rightImg = "";
+                localStorage.removeItem('gaze_right_img');
+                document.getElementById('img-file-right').value = "";
+            }
+            applySettingsToUI();
+        }
+
+        function clearVideo(side) {
+            if (side === 'left') {
+                if (appData.leftVideoUrl) URL.revokeObjectURL(appData.leftVideoUrl);
+                appData.leftVideoUrl = "";
+                appData.leftVideoName = "";
+                document.getElementById('vid-file-left').value = "";
+            } else {
+                if (appData.rightVideoUrl) URL.revokeObjectURL(appData.rightVideoUrl);
+                appData.rightVideoUrl = "";
+                appData.rightVideoName = "";
+                document.getElementById('vid-file-right').value = "";
+            }
+            deleteVideoFromDB(side);
+            applySettingsToUI();
+        }
+
+        document.getElementById('img-file-left').addEventListener('change', (e) => processImageFile(e.target.files[0], 'left'));
+        document.getElementById('img-file-right').addEventListener('change', (e) => processImageFile(e.target.files[0], 'right'));
+        document.getElementById('vid-file-left').addEventListener('change', (e) => processVideoFile(e.target.files[0], 'left'));
+        document.getElementById('vid-file-right').addEventListener('change', (e) => processVideoFile(e.target.files[0], 'right'));
+
+        // ドラッグ＆ドロップ（画像と動画を自動判別）
+        ['left', 'right'].forEach(side => {
+            const box = document.getElementById(`drop-${side}`);
+            box.addEventListener('dragover', (e) => { e.preventDefault(); box.classList.add('dragover'); });
+            box.addEventListener('dragleave', () => box.classList.remove('dragover'));
+            box.addEventListener('drop', (e) => {
+                e.preventDefault();
+                box.classList.remove('dragover');
+                if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                    const file = e.dataTransfer.files[0];
+                    if (file.type.startsWith('image/')) {
+                        processImageFile(file, side);
+                    } else if (file.type.startsWith('video/')) {
+                        processVideoFile(file, side);
+                    }
+                }
+            });
+        });
+
+        // クリップボードからの画像貼り付け（Ctrl+V / Cmd+V）対応
+        let activePasteSide = 'left';
+        document.getElementById('drop-left').addEventListener('mouseenter', () => activePasteSide = 'left');
+        document.getElementById('drop-right').addEventListener('mouseenter', () => activePasteSide = 'right');
+        window.addEventListener('paste', (e) => {
+            if (document.getElementById('start-screen').style.display === 'none') return;
+            const items = e.clipboardData && e.clipboardData.items;
+            if (!items) return;
+            for (let item of items) {
+                if (item.type.startsWith('image/')) {
+                    processImageFile(item.getAsFile(), activePasteSide);
+                    break;
+                }
+            }
+        });
+
+        // 初回読み込み
+        applySettingsToUI();
+        loadVideosFromDB();
+
+        // ==========================================
+        // 視線入力＆動画再生の制御
+        // ==========================================
+        const camVideo = document.getElementById('cam-video');
+        const musicVideo = document.getElementById('music-video');
+        const statusEl = document.getElementById('status');
+        const choiceArea = document.getElementById('choice-area');
+        const playerArea = document.getElementById('player-area');
+        const barLeft = document.getElementById('bar-left');
+        const barRight = document.getElementById('bar-right');
+        const meterDot = document.getElementById('meter-dot');
+        const sensSlider = document.getElementById('sensitivity');
+        const sensValEl = document.getElementById('sens-val');
+
+        let threshold = 0.035;
+        let centerScore = 0.0;
+        let latestScore = 0.0;
+        let isPlaying = false;
+        let isPausedForEdit = false;
+        let cameraStarted = false;
+
+        let leftProgress = 0;
+        let rightProgress = 0;
+        let lastFrameTime = Date.now();
+
+        sensSlider.addEventListener('input', (e) => {
+            threshold = parseFloat(e.target.value);
+            sensValEl.textContent = threshold.toFixed(3);
+        });
+
+        document.getElementById('calibrate-btn').addEventListener('click', () => {
+            centerScore = latestScore;
+            resetGaze();
+        });
+
+        document.getElementById('edit-btn').addEventListener('click', () => {
+            isPausedForEdit = true;
+            resetGaze();
+            document.getElementById('app-board').style.display = 'none';
+            document.getElementById('start-screen').style.display = 'block';
+        });
+
+        document.getElementById('start-btn').addEventListener('click', async () => {
+            applySettingsToUI();
+            isPausedForEdit = false;
+            resetGaze();
+            document.getElementById('start-screen').style.display = 'none';
+            document.getElementById('app-board').style.display = 'block';
+            
+            if (!cameraStarted) {
+                cameraStarted = true;
+                await startCamera();
+            }
+        });
+
+        document.getElementById('back-btn').addEventListener('click', () => {
+            stopSong();
+        });
+
+        musicVideo.addEventListener('ended', () => {
+            stopSong();
+        });
+
+        function playSong(side) {
+            isPlaying = true;
+            choiceArea.style.display = 'none';
+            playerArea.style.display = 'flex';
+
+            if (side === 'left') {
+                musicVideo.src = appData.leftVideoUrl || DEFAULT_VIDEOS.left;
+            } else {
+                musicVideo.src = appData.rightVideoUrl || DEFAULT_VIDEOS.right;
+            }
+            musicVideo.currentTime = 0;
+            musicVideo.play();
+        }
+
+        function stopSong() {
+            musicVideo.pause();
+            isPlaying = false;
+            playerArea.style.display = 'none';
+            choiceArea.style.display = 'flex';
+            resetGaze();
+            statusEl.textContent = "👀 左右どちらかの曲を見てね";
+        }
+
+        function resetGaze() {
+            leftProgress = 0;
+            rightProgress = 0;
+            cardLeft.classList.remove('gazing');
+            cardRight.classList.remove('gazing');
+            barLeft.style.height = '0%';
+            barRight.style.height = '0%';
+        }
+
+        async function startCamera() {
+            const faceMesh = new FaceMesh({locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+            }});
+            faceMesh.setOptions({
+                maxNumFaces: 1,
+                refineLandmarks: true,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+            faceMesh.onResults(onResults);
+
+            const camera = new Camera(camVideo, {
+                onFrame: async () => {
+                    await faceMesh.send({image: camVideo});
+                },
+                width: 320,
+                height: 240
+            });
+            camera.start();
+        }
+
+        function onResults(results) {
+            const now = Date.now();
+            const dt = now - lastFrameTime;
+            lastFrameTime = now;
+
+            if (isPlaying || isPausedForEdit) return;
+
+            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+                statusEl.textContent = "👀 左右どちらかの曲を見てね";
+                const lm = results.multiFaceLandmarks[0];
+
+                const rightEyeRatio = (lm[468].x - lm[33].x) / (lm[133].x - lm[33].x);
+                const leftEyeRatio = (lm[473].x - lm[362].x) / (lm[263].x - lm[362].x);
+                const eyeScore = ((rightEyeRatio + leftEyeRatio) / 2) - 0.5;
+
+                const faceWidth = lm[454].x - lm[234].x;
+                const noseRatio = (lm[1].x - lm[234].x) / faceWidth;
+                const headScore = (noseRatio - 0.5) * 0.5;
+
+                const rawScore = eyeScore + headScore;
+                latestScore = latestScore * 0.6 + rawScore * 0.4;
+
+                const diff = latestScore - centerScore;
+
+                const meterPos = Math.max(5, Math.min(95, 50 - (diff / (threshold * 2.5)) * 45));
+                meterDot.style.left = meterPos + '%';
+
+                let detected = 'center';
+                if (diff > threshold) {
+                    detected = 'left';
+                } else if (diff < -threshold) {
+                    detected = 'right';
+                }
+
+                const inc = (dt / HOLD_TIME) * 100;
+                const dec = inc * 0.5;
+
+                if (detected === 'left') {
+                    leftProgress = Math.min(100, leftProgress + inc);
+                    rightProgress = Math.max(0, rightProgress - dec * 2);
+                    cardLeft.classList.add('gazing');
+                    cardRight.classList.remove('gazing');
+                } else if (detected === 'right') {
+                    rightProgress = Math.min(100, rightProgress + inc);
+                    leftProgress = Math.max(0, leftProgress - dec * 2);
+                    cardRight.classList.add('gazing');
+                    cardLeft.classList.remove('gazing');
+                } else {
+                    leftProgress = Math.max(0, leftProgress - dec);
+                    rightProgress = Math.max(0, rightProgress - dec);
+                    cardLeft.classList.remove('gazing');
+                    cardRight.classList.remove('gazing');
+                }
+
+                barLeft.style.height = leftProgress + '%';
+                barRight.style.height = rightProgress + '%';
+
+                if (leftProgress >= 100) {
+                    playSong('left');
+                } else if (rightProgress >= 100) {
+                    playSong('right');
+                }
+            } else {
+                statusEl.textContent = "⚠️ 顔が見つかりません";
+            }
+        }
+    </script>
+</body>
+</html>

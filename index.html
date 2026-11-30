@@ -212,26 +212,31 @@
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
             background: rgba(255,255,255,0.85);
             border-radius: 20px;
-            padding: 12px;
+            padding: 10px;
         }
         #status { font-size: 15px; font-weight: bold; color: #2b7a78; }
         #video-container {
-            width: 160px; height: 120px;
+            width: 150px; height: 112px;
             border-radius: 10px; overflow: hidden;
             transform: scaleX(-1); background: #ddd; border: 2px solid #aaa;
         }
         #cam-video { width: 100%; height: 100%; object-fit: cover; }
 
         #meter-wrap {
-            width: 100%; max-width: 200px; height: 16px;
+            width: 100%; max-width: 210px; height: 16px;
             background: #e0e0e0; border-radius: 8px; position: relative; overflow: hidden;
         }
         #meter-center {
             position: absolute; left: 50%; top: 0; width: 2px; height: 100%; background: #888;
         }
+        .meter-thresh {
+            position: absolute; top: 0; width: 2px; height: 100%; opacity: 0.6;
+        }
+        .meter-thresh.left-line { left: 32%; background: #ff3333; }
+        .meter-thresh.right-line { left: 68%; background: #0077ff; }
         #meter-dot {
             position: absolute; top: 1px; left: 50%;
             width: 14px; height: 14px; border-radius: 50%;
@@ -240,15 +245,19 @@
         }
 
         #settings {
-            width: 100%; max-width: 220px; padding: 10px;
+            width: 100%; max-width: 230px; padding: 9px;
             background: white; border-radius: 12px; font-size: 12px; color: #555;
             box-shadow: 0 2px 6px rgba(0,0,0,0.08);
         }
-        #settings input { width: 90%; margin: 4px 0; }
+        .slider-group {
+            margin-bottom: 5px;
+            text-align: center;
+        }
+        #settings input { width: 92%; margin: 2px 0; }
         .panel-btn {
-            margin-top: 6px; padding: 7px 12px; font-size: 12px; font-weight: bold;
+            margin-top: 5px; padding: 7px 12px; font-size: 12px; font-weight: bold;
             background-color: #586e75; color: white; border: none; border-radius: 15px; cursor: pointer;
-            width: 90%;
+            width: 92%;
         }
         .panel-btn.edit-btn { background-color: #2b7a78; }
 
@@ -338,12 +347,20 @@
                     <video id="cam-video" autoplay playsinline></video>
                 </div>
                 <div id="meter-wrap">
+                    <div class="meter-thresh left-line"></div>
                     <div id="meter-center"></div>
+                    <div class="meter-thresh right-line"></div>
                     <div id="meter-dot"></div>
                 </div>
                 <div id="settings">
-                    ⚙️ 感度: <span id="sens-val">0.035</span><br>
-                    <input type="range" id="sensitivity" min="0.015" max="0.120" step="0.005" value="0.035"><br>
+                    <div class="slider-group">
+                        👈 左の感度: <span id="sens-left-val">0.018</span><br>
+                        <input type="range" id="sensitivity-left" min="0.005" max="0.100" step="0.003" value="0.018">
+                    </div>
+                    <div class="slider-group">
+                        右の感度 👉: <span id="sens-right-val">0.035</span><br>
+                        <input type="range" id="sensitivity-right" min="0.005" max="0.100" step="0.003" value="0.035">
+                    </div>
                     <button class="panel-btn" id="calibrate-btn">🎯 正面をリセット</button>
                     <button class="panel-btn edit-btn" id="edit-btn">⚙️ 動画・画像・曲名を変える</button>
                 </div>
@@ -525,7 +542,6 @@
             document.getElementById('title-right').textContent = appData.rightTitle;
         });
 
-        // 画像ファイル処理
         function processImageFile(file, side) {
             if (!file || !file.type.startsWith('image/')) return;
             const reader = new FileReader();
@@ -560,7 +576,6 @@
             reader.readAsDataURL(file);
         }
 
-        // 動画ファイル処理
         function processVideoFile(file, side) {
             if (!file || !file.type.startsWith('video/')) return;
             const url = URL.createObjectURL(file);
@@ -611,7 +626,6 @@
         document.getElementById('vid-file-left').addEventListener('change', (e) => processVideoFile(e.target.files[0], 'left'));
         document.getElementById('vid-file-right').addEventListener('change', (e) => processVideoFile(e.target.files[0], 'right'));
 
-        // ドラッグ＆ドロップ（画像と動画を自動判別）
         ['left', 'right'].forEach(side => {
             const box = document.getElementById(`drop-${side}`);
             box.addEventListener('dragover', (e) => { e.preventDefault(); box.classList.add('dragover'); });
@@ -630,7 +644,6 @@
             });
         });
 
-        // クリップボードからの画像貼り付け（Ctrl+V / Cmd+V）対応
         let activePasteSide = 'left';
         document.getElementById('drop-left').addEventListener('mouseenter', () => activePasteSide = 'left');
         document.getElementById('drop-right').addEventListener('mouseenter', () => activePasteSide = 'right');
@@ -646,7 +659,6 @@
             }
         });
 
-        // 初回読み込み
         applySettingsToUI();
         loadVideosFromDB();
 
@@ -661,10 +673,13 @@
         const barLeft = document.getElementById('bar-left');
         const barRight = document.getElementById('bar-right');
         const meterDot = document.getElementById('meter-dot');
-        const sensSlider = document.getElementById('sensitivity');
-        const sensValEl = document.getElementById('sens-val');
+        const sensLeftSlider = document.getElementById('sensitivity-left');
+        const sensRightSlider = document.getElementById('sensitivity-right');
+        const sensLeftValEl = document.getElementById('sens-left-val');
+        const sensRightValEl = document.getElementById('sens-right-val');
 
-        let threshold = 0.035;
+        let leftThreshold = 0.018;  // 左はより敏感に設定
+        let rightThreshold = 0.035; // 右の感度
         let centerScore = 0.0;
         let latestScore = 0.0;
         let isPlaying = false;
@@ -675,9 +690,13 @@
         let rightProgress = 0;
         let lastFrameTime = Date.now();
 
-        sensSlider.addEventListener('input', (e) => {
-            threshold = parseFloat(e.target.value);
-            sensValEl.textContent = threshold.toFixed(3);
+        sensLeftSlider.addEventListener('input', (e) => {
+            leftThreshold = parseFloat(e.target.value);
+            sensLeftValEl.textContent = leftThreshold.toFixed(3);
+        });
+        sensRightSlider.addEventListener('input', (e) => {
+            rightThreshold = parseFloat(e.target.value);
+            sensRightValEl.textContent = rightThreshold.toFixed(3);
         });
 
         document.getElementById('calibrate-btn').addEventListener('click', () => {
@@ -791,13 +810,15 @@
 
                 const diff = latestScore - centerScore;
 
-                const meterPos = Math.max(5, Math.min(95, 50 - (diff / (threshold * 2.5)) * 45));
+                // 左右それぞれのしきい値に合わせてメーターをスケーリング
+                const activeThresh = diff >= 0 ? leftThreshold : rightThreshold;
+                const meterPos = Math.max(5, Math.min(95, 50 - (diff / (activeThresh * 2.5)) * 45));
                 meterDot.style.left = meterPos + '%';
 
                 let detected = 'center';
-                if (diff > threshold) {
+                if (diff > leftThreshold) {
                     detected = 'left';
-                } else if (diff < -threshold) {
+                } else if (diff < -rightThreshold) {
                     detected = 'right';
                 }
 
